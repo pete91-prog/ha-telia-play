@@ -20,6 +20,10 @@ from .const import (
     ATTR_MESSAGE,
     ATTR_SERVICE,
     ATTR_SERVICES,
+    CONF_IMAP_HOST,
+    CONF_IMAP_PASSWORD,
+    CONF_IMAP_PORT,
+    CONF_IMAP_USERNAME,
     CONF_WEBHOOK_ID,
     DOMAIN,
     PLATFORMS,
@@ -27,6 +31,7 @@ from .const import (
     SERVICE_DISABLE,
     SERVICE_ENABLE,
     SERVICE_SET_SERVICES,
+    SERVICE_SET_MAILBOX,
     SERVICE_SUBMIT_CODE,
     SERVICE_SUBMIT_MESSAGE,
 )
@@ -100,6 +105,36 @@ def _coordinator(hass: HomeAssistant) -> TeliaPlayCoordinator:
 
 
 def _async_register_services(hass: HomeAssistant) -> None:
+    if not hass.services.has_service(DOMAIN, SERVICE_SET_MAILBOX):
+
+        async def _set_mailbox(call: ServiceCall) -> dict[str, Any]:
+            coordinator = _coordinator(hass)
+            saved = await coordinator.async_set_mailbox_payload(
+                {
+                    CONF_IMAP_HOST: call.data.get(CONF_IMAP_HOST),
+                    CONF_IMAP_PORT: call.data.get(CONF_IMAP_PORT),
+                    CONF_IMAP_USERNAME: call.data.get(CONF_IMAP_USERNAME),
+                    CONF_IMAP_PASSWORD: call.data.get(CONF_IMAP_PASSWORD),
+                }
+            )
+            if not saved:
+                raise HomeAssistantError("Could not save the mailbox")
+            return {"mailbox": True}
+
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_SET_MAILBOX,
+            _set_mailbox,
+            schema=vol.Schema(
+                {
+                    vol.Required(CONF_IMAP_HOST): cv.string,
+                    vol.Optional(CONF_IMAP_PORT): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
+                    vol.Required(CONF_IMAP_USERNAME): cv.string,
+                    vol.Required(CONF_IMAP_PASSWORD): cv.string,
+                }
+            ),
+            supports_response=SupportsResponse.OPTIONAL,
+        )
     if hass.services.has_service(DOMAIN, SERVICE_ENABLE):
         return
 

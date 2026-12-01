@@ -11,7 +11,13 @@ import imaplib
 import ipaddress
 import ssl
 
-from .const import DEFAULT_IMAP_FOLDER
+from .const import (
+    CONF_IMAP_HOST,
+    CONF_IMAP_PASSWORD,
+    CONF_IMAP_PORT,
+    CONF_IMAP_USERNAME,
+    DEFAULT_IMAP_FOLDER,
+)
 
 KIND_AUTH = "auth"
 KIND_CONNECT = "connect"
@@ -54,6 +60,40 @@ def normalize_imap_password(password: str, *, host: str = "") -> str:
         if len(letters) == 16 and letters.isalnum():
             return letters
     return compact
+
+
+def mailbox_settings(
+    data: dict[str, object] | None,
+    *,
+    default_host: str = "",
+    default_port: int | None = None,
+) -> dict[str, object] | None:
+    """Read IMAP settings from a Gemma payload. Missing username or password means no change."""
+    if not isinstance(data, dict):
+        return None
+    username = str(data.get(CONF_IMAP_USERNAME) or "").strip()
+    password = str(data.get(CONF_IMAP_PASSWORD) or "")
+    if not username or not password.strip():
+        return None
+    host = str(data.get(CONF_IMAP_HOST) or default_host or "").strip()
+    if not host:
+        return None
+    raw_port = data.get(CONF_IMAP_PORT)
+    if raw_port in (None, ""):
+        port = int(default_port) if default_port else (143 if is_local_mail_host(host) else 993)
+    else:
+        try:
+            port = int(raw_port)
+        except (TypeError, ValueError):
+            return None
+    if port < 1 or port > 65535:
+        return None
+    return {
+        "host": host,
+        "port": port,
+        "username": username,
+        "password": normalize_imap_password(password, host=host),
+    }
 
 
 def wants_implicit_ssl(port: int) -> bool:

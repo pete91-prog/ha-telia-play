@@ -66,7 +66,7 @@ from .const import (
     SCAN_INTERVAL_SECONDS,
 )
 from .gemma import async_ask_gemma
-from .mail import MailError, fetch_recent_messages
+from .mail import MailError, fetch_recent_messages, mailbox_settings, probe_imap
 from .privacy import redact
 from .models import (
     CatalogItem,
@@ -717,14 +717,17 @@ class TeliaPlayCoordinator(DataUpdateCoordinator[SelectionMenu]):
             payload = await request.json()
         except (ValueError, TypeError):
             payload = None
+        mailbox_saved = False
         if isinstance(payload, dict):
+            mailbox_saved = await self.async_set_mailbox_payload(payload)
             message = str(
                 payload.get("message")
                 or payload.get("text")
                 or payload.get("body")
-                or payload.get("code")
                 or ""
             )
+            if not message and not mailbox_saved:
+                message = str(payload.get("code") or "")
         elif payload is not None:
             message = str(payload)
         else:
@@ -732,8 +735,45 @@ class TeliaPlayCoordinator(DataUpdateCoordinator[SelectionMenu]):
                 message = await request.text()
             except (ValueError, TypeError, OSError):
                 message = ""
-        result = await self.async_ingest_text(message, source="mac")
-        return web.json_response({"accepted": result is not None})
+        result = await self.async_ingest_text(message, source="mac") if message else None
+        return web.json_response(
+            {"accepted": result is not None, "mailbox": mailbox_saved}
+        )
+
+    async def async_set_mailbox_payload(self, payload: dict) -> bool:
+        """Store IMAP login from Gemma. The password stays in the HA config entry."""
+        settings = mailbox_settings(
+            payload,
+            default_host=str(self.entry.options.get(CONF_IMAP_HOST) or ""),
+            default_port=int(self.entry.options.get(CONF_IMAP_PORT) or 0) or None,
+        )
+        if settings is None:
+            return False
+        try:
+            await self.hass.async_add_executor_job(
+                probe_imap,
+                settings["host"],
+                int(settings["port"]),
+                str(settings["username"]),
+                str(settings["password"]),
+                str(self.entry.options.get(CONF_IMAP_FOLDER) or DEFAULT_IMAP_FOLDER),
+            )
+        except MailError as err:
+            _LOGGER.warning("Mailbox was not saved: %s", redact(err))
+            return False
+        self.hass.config_entries.async_update_entry(
+            self.entry,
+            options={
+                **self.entry.options,
+                CONF_IMAP_HOST: settings["host"],
+                CONF_IMAP_PORT: int(settings["port"]),
+                CONF_IMAP_USERNAME: settings["username"],
+                CONF_IMAP_PASSWORD: settings["password"],
+            },
+        )
+        self._schedule_mail_poll()
+        _LOGGER.info("Mailbox saved for Max activation")
+        return True
 
     async def _async_ingest_mail_code(self, code: str, *, source: str) -> ActivationResult | None:
         async with self._mail_lock:

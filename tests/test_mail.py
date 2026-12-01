@@ -40,6 +40,7 @@ probe_imap = mail.probe_imap
 is_local_mail_host = mail.is_local_mail_host
 normalize_imap_password = mail.normalize_imap_password
 wants_implicit_ssl = mail.wants_implicit_ssl
+mailbox_settings = mail.mailbox_settings
 
 
 def _raw_message(sender: str, subject: str, body: str) -> bytes:
@@ -162,6 +163,28 @@ class MailHelperTests(unittest.TestCase):
             probe_imap("127.0.0.1", 993, "mailbox", "secret")
         self.assertGreaterEqual(calls["n"], 2)
         self.assertTrue(fake.logged_in)
+
+    def test_mailbox_settings_for_local_server(self) -> None:
+        parsed = mailbox_settings(
+            {
+                "imap_host": "127.0.0.1",
+                "imap_username": "mailbox",
+                "imap_password": "secret",
+            }
+        )
+        self.assertIsNotNone(parsed)
+        assert parsed is not None
+        self.assertEqual(parsed["port"], 143)
+        self.assertEqual(parsed["username"], "mailbox")
+        self.assertNotIn("secret", str(parsed["host"]))
+
+    def test_mailbox_settings_requires_host_and_password(self) -> None:
+        self.assertIsNone(
+            mailbox_settings({"imap_username": "mailbox", "imap_password": "secret"})
+        )
+        self.assertIsNone(
+            mailbox_settings({"imap_host": "127.0.0.1", "imap_username": "mailbox"})
+        )
 
     def test_local_host_and_ports(self) -> None:
         self.assertTrue(is_local_mail_host("127.0.0.1"))

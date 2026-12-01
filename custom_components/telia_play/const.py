@@ -44,6 +44,7 @@ SERVICE_SET_SERVICES: Final = "set_streaming_services"
 SERVICE_ACTIVATE: Final = "activate_service"
 SERVICE_SUBMIT_CODE: Final = "submit_activation_code"
 SERVICE_SUBMIT_MESSAGE: Final = "submit_activation_message"
+SERVICE_SET_MAILBOX: Final = "set_mailbox"
 
 ATTR_SERVICE: Final = "service"
 ATTR_SERVICES: Final = "services"

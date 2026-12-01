@@ -68,6 +68,37 @@ submit_activation_code:
       selector:
         text:
 
+set_mailbox:
+  name: Set mailbox
+  description: >
+    Store the IMAP username and password in this Home Assistant integration.
+    Gemma on your Mac can call this. The password is not written to GitHub or to the log.
+  fields:
+    imap_host:
+      name: IMAP server
+      description: The mail server Home Assistant can reach.
+      required: true
+      selector:
+        text:
+    imap_port:
+      name: IMAP port
+      description: 143 for a mailbox on your own machine, 993 for Gmail.
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 65535
+    imap_username:
+      name: Username
+      required: true
+      selector:
+        text:
+    imap_password:
+      name: Password
+      required: true
+      selector:
+        text:
+
 submit_activation_message:
   name: Submit activation message
   description: >
