@@ -3,19 +3,24 @@
 from __future__ import annotations
 
 import logging
+import secrets
 from typing import Any
 
 import voluptuous as vol
 
+from homeassistant.components import webhook
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.device_registry import DeviceInfo
 
 from .const import (
     ATTR_CODE,
+    ATTR_MESSAGE,
     ATTR_SERVICE,
     ATTR_SERVICES,
+    CONF_WEBHOOK_ID,
     DOMAIN,
     PLATFORMS,
     SERVICE_ACTIVATE,
@@ -23,6 +28,7 @@ from .const import (
     SERVICE_ENABLE,
     SERVICE_SET_SERVICES,
     SERVICE_SUBMIT_CODE,
+    SERVICE_SUBMIT_MESSAGE,
 )
 from .coordinator import TeliaPlayCoordinator
 
@@ -42,14 +48,37 @@ def device_info(entry: ConfigEntry) -> DeviceInfo:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Telia Play from a config entry."""
+    webhook_id = _ensure_webhook_id(hass, entry)
     coordinator = TeliaPlayCoordinator(hass, entry)
     await coordinator.async_config_entry_first_refresh()
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     coordinator.async_start_mail()
+    webhook.async_register(
+        hass,
+        DOMAIN,
+        "Telia Play Max code",
+        webhook_id,
+        coordinator.async_handle_webhook,
+        local_only=True,
+        allowed_methods=["POST"],
+    )
+    entry.async_on_unload(lambda: webhook.async_unregister(hass, webhook_id))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     _async_register_services(hass)
     return True
+
+
+def _ensure_webhook_id(hass: HomeAssistant, entry: ConfigEntry) -> str:
+    """Local webhook id so a Mac can post a code. It stays in the HA config entry."""
+    current = str(entry.data.get(CONF_WEBHOOK_ID) or "")
+    if current:
+        return current
+    webhook_id = secrets.token_urlsafe(24)
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, CONF_WEBHOOK_ID: webhook_id}
+    )
+    return webhook_id
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -101,6 +130,17 @@ def _async_register_services(hass: HomeAssistant) -> None:
         )
         return result.as_dict()
 
+    async def _submit_message(call: ServiceCall) -> dict[str, Any]:
+        coordinator = _coordinator(hass)
+        result = await coordinator.async_ingest_text(
+            call.data[ATTR_MESSAGE], source="mac"
+        )
+        if result is None:
+            raise HomeAssistantError(
+                "No Max code was found, or Max is not waiting for a code"
+            )
+        return result.as_dict()
+
     hass.services.async_register(
         DOMAIN,
         SERVICE_ENABLE,
@@ -139,6 +179,13 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 vol.Required(ATTR_CODE): cv.string,
             }
         ),
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SUBMIT_MESSAGE,
+        _submit_message,
+        schema=vol.Schema({vol.Required(ATTR_MESSAGE): cv.string}),
         supports_response=SupportsResponse.OPTIONAL,
     )
 

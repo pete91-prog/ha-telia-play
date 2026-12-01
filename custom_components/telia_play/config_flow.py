@@ -19,6 +19,8 @@ from .const import (
     CONF_BOOT_ID,
     CONF_COUNTRY,
     CONF_DEVICE_ID,
+    CONF_GEMMA_MODEL,
+    CONF_GEMMA_URL,
     CONF_IMAP_HOST,
     CONF_IMAP_PASSWORD,
     CONF_IMAP_PORT,
@@ -26,8 +28,10 @@ from .const import (
     CONF_INCLUDE_CHANNELS,
     CONF_PASSWORD,
     CONF_USERNAME,
+    CONF_WEBHOOK_ID,
     COUNTRIES,
     DEFAULT_COUNTRY,
+    DEFAULT_GEMMA_MODEL,
     DEFAULT_IMAP_FOLDER,
     DEFAULT_IMAP_HOST,
     DEFAULT_IMAP_PORT,
@@ -376,6 +380,10 @@ class TeliaPlayOptionsFlow(OptionsFlow):
                     str(options.get(CONF_IMAP_PASSWORD) or ""), host=host
                 )
             include_channels = bool(user_input.get(CONF_INCLUDE_CHANNELS))
+            gemma_url = str(user_input.get(CONF_GEMMA_URL) or "").strip().rstrip("/")
+            gemma_model = str(user_input.get(CONF_GEMMA_MODEL) or "").strip()
+            if gemma_url and not gemma_model:
+                gemma_model = DEFAULT_GEMMA_MODEL
             if username and not password:
                 errors[CONF_IMAP_PASSWORD] = "imap_password_required"
             elif username and password:
@@ -408,6 +416,8 @@ class TeliaPlayOptionsFlow(OptionsFlow):
                         CONF_IMAP_PORT: port,
                         CONF_IMAP_USERNAME: username,
                         CONF_IMAP_PASSWORD: password,
+                        CONF_GEMMA_URL: gemma_url,
+                        CONF_GEMMA_MODEL: gemma_model,
                     },
                 )
         schema = vol.Schema(
@@ -441,10 +451,22 @@ class TeliaPlayOptionsFlow(OptionsFlow):
                         type=selector.TextSelectorType.PASSWORD
                     )
                 ),
+                vol.Optional(
+                    CONF_GEMMA_URL,
+                    default=options.get(CONF_GEMMA_URL, ""),
+                ): selector.TextSelector(),
+                vol.Optional(
+                    CONF_GEMMA_MODEL,
+                    default=options.get(CONF_GEMMA_MODEL, ""),
+                ): selector.TextSelector(),
             }
         )
+        webhook_id = str(self.config_entry.data.get(CONF_WEBHOOK_ID) or "")
         return self.async_show_form(
             step_id="init",
             data_schema=schema,
             errors=errors,
+            description_placeholders={
+                "webhook": f"/api/webhook/{webhook_id}" if webhook_id else ""
+            },
         )

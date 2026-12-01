@@ -41,13 +41,15 @@
     "step": {
       "init": {
         "title": "Telia Play-innstillinger",
-        "description": "Valgfri innboks du eier. Skriv den bare inn her i Home Assistant. Når HBO Max-koden kommer på e-post, legges den inn i aktiveringen automatisk. For en innboks på din egen maskin: IMAP-server er den maskinen, port 143, og brukernavn er den lokale kontoen. Gmail er imap.gmail.com port 993 med app-passord. Ikke legg innboksen i GitHub-repoet.",
+        "description": "Innboksen lagres bare i Home Assistant. Gemma på Mac kan også sende e-postteksten til {webhook} på denne Home Assistant, eller kalle telia_play.submit_activation_message. Gemma-adresse er valgfri og peker på Ollama på Mac-en (for eksempel http://mac.local:11434). La den stå tom hvis Gemma selv sender koden. Ikke legg Mac-adressen eller innboksen i GitHub.",
         "data": {
           "include_channels": "Lag også brytere for kanalpakker",
           "imap_host": "IMAP-server for innboksen",
           "imap_port": "IMAP-port (143 på egen maskin, 993 for Gmail)",
           "imap_username": "Konto på innboksen",
-          "imap_password": "Passord til innboksen"
+          "imap_password": "Passord til innboksen",
+          "gemma_url": "Gemma-adresse på Mac (valgfri)",
+          "gemma_model": "Gemma-modell"
         },
         "data_description": {
           "imap_username": "La stå tom for å slå av innbokssjekk. IMAP-hendelser i Home Assistant fungerer likevel.",

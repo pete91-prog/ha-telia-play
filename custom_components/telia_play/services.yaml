@@ -67,3 +67,17 @@ submit_activation_code:
       example: 123456
       selector:
         text:
+
+submit_activation_message:
+  name: Submit activation message
+  description: >
+    Send the HBO Max email text, or the reply from Gemma on your Mac.
+    The 6-digit code is submitted to the activation. The message stays in Home Assistant.
+  fields:
+    message:
+      name: Message
+      description: The email, or the text Gemma returned. A bare 6-digit code also works.
+      required: true
+      example: "847291"
+      selector:
+        text:

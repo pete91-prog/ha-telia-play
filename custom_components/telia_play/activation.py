@@ -466,6 +466,16 @@ def is_max_email(
     return False
 
 
+def code_from_model_reply(text: str | None) -> str | None:
+    """Read a 6-digit code from a local model reply. NONE means there is no code."""
+    if not text:
+        return None
+    plain = strip_html(text).strip()
+    if not plain or plain.upper() == "NONE":
+        return None
+    return extract_max_email_code(plain)
+
+
 def extract_max_email_code(text: str | None) -> str | None:
     """Pull the 6-digit Max one-time code out of an email body or subject."""
     if not text:

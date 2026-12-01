@@ -61,6 +61,7 @@ with_partner_token = activation.with_partner_token
 with_query = activation.with_query
 wants_email = activation.wants_email
 extract_max_email_code = activation.extract_max_email_code
+code_from_model_reply = activation.code_from_model_reply
 is_max_email = activation.is_max_email
 strip_html = activation.strip_html
 event_mail_text = activation.event_mail_text
@@ -342,6 +343,12 @@ class ActivationHelperTests(unittest.TestCase):
         )
         self.assertEqual(extract_max_email_code(html), "847291")
         self.assertIn("verification code", strip_html(html).lower())
+
+    def test_model_reply_code(self) -> None:
+        self.assertEqual(code_from_model_reply("847291"), "847291")
+        self.assertEqual(code_from_model_reply("The Max code is 102938."), "102938")
+        self.assertIsNone(code_from_model_reply("NONE"))
+        self.assertIsNone(code_from_model_reply(""))
 
     def test_extract_max_email_labeled_plain(self) -> None:
         self.assertEqual(

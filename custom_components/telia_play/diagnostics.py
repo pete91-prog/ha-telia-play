@@ -21,6 +21,7 @@ async def async_get_config_entry_diagnostics(
         "has_telia_login": bool(entry.data.get(CONF_USERNAME)),
         "has_telia_password": bool(entry.data.get(CONF_PASSWORD)),
         "imap_configured": coordinator.imap_configured,
+        "gemma_configured": coordinator.gemma_configured,
         "points": None
         if menu is None
         else {

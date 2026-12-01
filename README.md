@@ -55,6 +55,14 @@ Create that mailbox yourself if you want a dedicated address. Enter the address,
 
 Polling runs only while Max still needs a code. Telia login, mailbox address, app password, tokens, and one-time codes are stored **only in your Home Assistant** (config entries). They are not written to this repository, not included in diagnostics you download, and not written to Home Assistant logs.
 
+### Gemma on a Mac
+
+Gemma can send the same mail text into this integration. The Mac address is entered only in Home Assistant.
+
+- Call `telia_play.submit_activation_message` with the email text or Gemma’s reply.
+- Or POST JSON `{"message":"..."}` to the local webhook shown under **Telia Play → Configure**. Use Home Assistant’s own address on the LAN. The webhook id stays in the config entry.
+- Optional: set **Gemma URL** to Ollama on the Mac (`http://mac.local:11434`) and the model name (`gemma3`). Home Assistant then asks Gemma only when a Max mail has no 6-digit code yet. Leave the URL empty if Gemma already sends the code.
+
 ## Install with HACS
 
 ### One tap (recommended)

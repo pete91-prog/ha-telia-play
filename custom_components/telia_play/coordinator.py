@@ -6,6 +6,8 @@ import asyncio
 from datetime import timedelta
 import logging
 
+from aiohttp import web
+
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant
@@ -41,6 +43,8 @@ from .const import (
     CONF_BOOT_ID,
     CONF_COUNTRY,
     CONF_DEVICE_ID,
+    CONF_GEMMA_MODEL,
+    CONF_GEMMA_URL,
     CONF_IMAP_FOLDER,
     CONF_IMAP_HOST,
     CONF_IMAP_PASSWORD,
@@ -51,6 +55,7 @@ from .const import (
     CONF_REFRESH_TOKEN,
     CONF_USERNAME,
     CONF_VALID_TO,
+    DEFAULT_GEMMA_MODEL,
     DEFAULT_IMAP_FOLDER,
     DEFAULT_IMAP_HOST,
     DEFAULT_IMAP_PORT,
@@ -59,6 +64,7 @@ from .const import (
     NOTIFICATION_ID_PREFIX,
     SCAN_INTERVAL_SECONDS,
 )
+from .gemma import async_ask_gemma
 from .mail import MailError, fetch_recent_messages
 from .privacy import redact
 from .models import (
@@ -123,6 +129,14 @@ class TeliaPlayCoordinator(DataUpdateCoordinator[SelectionMenu]):
     def imap_configured(self) -> bool:
         options = self.entry.options
         return bool(options.get(CONF_IMAP_USERNAME) and options.get(CONF_IMAP_PASSWORD))
+
+    @property
+    def gemma_url(self) -> str:
+        return str(self.entry.options.get(CONF_GEMMA_URL) or "").strip()
+
+    @property
+    def gemma_configured(self) -> bool:
+        return bool(self.gemma_url)
 
     def items_for_switches(self) -> list[CatalogItem]:
         if self.data is None:
@@ -606,9 +620,7 @@ class TeliaPlayCoordinator(DataUpdateCoordinator[SelectionMenu]):
             if uid in self._seen_mail_uids:
                 return
             self._seen_mail_uids.add(uid)
-        code = extract_max_email_code(f"{subject}\n{body}")
-        if code:
-            await self._async_ingest_mail_code(code, source="imap_content")
+        await self.async_ingest_text(f"{subject}\n{body}", source="imap_content")
 
     async def async_poll_imap(self, _now=None) -> None:
         """Read the configured inbox only while Max still needs a code."""
@@ -635,11 +647,11 @@ class TeliaPlayCoordinator(DataUpdateCoordinator[SelectionMenu]):
                     body=message.body,
                 ):
                     continue
-                code = extract_max_email_code(f"{message.subject}\n{message.body}")
-                if not code:
-                    continue
-                await self._async_ingest_mail_code(code, source="imap")
-                break
+                result = await self.async_ingest_text(
+                    f"{message.subject}\n{message.body}", source="imap"
+                )
+                if result is not None:
+                    break
         except MailError as err:
             _LOGGER.warning("Max mailbox poll failed: %s", redact(err))
         except Exception as err:  # noqa: BLE001 - never fail the coordinator on mail
@@ -647,10 +659,64 @@ class TeliaPlayCoordinator(DataUpdateCoordinator[SelectionMenu]):
         finally:
             self._imap_busy = False
 
-    async def _async_ingest_mail_code(self, code: str, *, source: str) -> None:
+    async def async_ingest_text(self, message: str, *, source: str) -> ActivationResult | None:
+        """Submit a Max code from mail text or from a reply produced on the Mac."""
+        text = (message or "").strip()
+        if not text or not self._max_waiting_for_code():
+            return None
+        parsed = parse_activation_input(text)
+        if parsed.url and not parsed.code:
+            try:
+                return await self.async_submit_code("Max", parsed.url)
+            except HomeAssistantError as err:
+                _LOGGER.warning("Could not submit Max link from %s: %s", source, redact(err))
+                return None
+        code = parsed.code if parsed.code and parsed.code.isdigit() and len(parsed.code) == 6 else None
+        if code is None:
+            code = extract_max_email_code(text)
+        if code is None and self.gemma_configured and is_max_email(body=text):
+            code = await async_ask_gemma(
+                async_get_clientsession(self.hass),
+                self.gemma_url,
+                text,
+                str(self.entry.options.get(CONF_GEMMA_MODEL) or DEFAULT_GEMMA_MODEL),
+            )
+        if not code:
+            return None
+        return await self._async_ingest_mail_code(code, source=source)
+
+    async def async_handle_webhook(self, hass, webhook_id, request):
+        """Local POST from a Mac. The body is not written to logs or the response."""
+        del hass, webhook_id
+        if request.method != "POST":
+            return web.Response(status=405)
+        message = ""
+        try:
+            payload = await request.json()
+        except (ValueError, TypeError):
+            payload = None
+        if isinstance(payload, dict):
+            message = str(
+                payload.get("message")
+                or payload.get("text")
+                or payload.get("body")
+                or payload.get("code")
+                or ""
+            )
+        elif payload is not None:
+            message = str(payload)
+        else:
+            try:
+                message = await request.text()
+            except (ValueError, TypeError, OSError):
+                message = ""
+        result = await self.async_ingest_text(message, source="mac")
+        return web.json_response({"accepted": result is not None})
+
+    async def _async_ingest_mail_code(self, code: str, *, source: str) -> ActivationResult | None:
         async with self._mail_lock:
             if code in self._used_mail_codes or not self._max_waiting_for_code():
-                return
+                return None
             self._used_mail_codes.add(code)
             if len(self._used_mail_codes) > 20:
                 self._used_mail_codes = set(list(self._used_mail_codes)[-20:])
@@ -660,6 +726,7 @@ class TeliaPlayCoordinator(DataUpdateCoordinator[SelectionMenu]):
             except HomeAssistantError as err:
                 _LOGGER.warning("Could not submit Max mail code: %s", redact(err))
                 self._used_mail_codes.discard(code)
-                return
+                return None
             if result.status == STATUS_COMPLETED:
                 _LOGGER.info("Max activation finished from %s", source)
+            return result
