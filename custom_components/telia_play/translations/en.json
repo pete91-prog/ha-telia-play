@@ -41,13 +41,13 @@
     "step": {
       "init": {
         "title": "Telia Play options",
-        "description": "Optional mailbox: Home Assistant reads Max one-time codes from an inbox you own (not a shared mailbox). Use the same address you type on the Max page, or forward Max mail there. Gmail needs an app password. Home Assistant's IMAP integration is also used automatically.",
+        "description": "Optional mailbox you own, entered only here in Home Assistant. When an HBO Max mail arrives, the 6-digit code is submitted to the activation automatically. For a mailbox on your own machine, set that machine as the IMAP server, port 143, and the local account name. Gmail stays imap.gmail.com port 993 with an app password. Do not put the mailbox in the GitHub repository.",
         "data": {
           "include_channels": "Also create switches for channel packages",
           "imap_host": "Mailbox IMAP server",
-          "imap_port": "IMAP port",
-          "imap_username": "Mailbox email",
-          "imap_password": "Mailbox password (Gmail app password)"
+          "imap_port": "IMAP port (143 on your own machine, 993 for Gmail)",
+          "imap_username": "Mailbox account",
+          "imap_password": "Mailbox password"
         },
         "data_description": {
           "imap_username": "Leave blank to disable mailbox polling. Existing Home Assistant IMAP events still work.",
@@ -56,8 +56,10 @@
       }
     },
     "error": {
-      "imap_failed": "Could not sign in to that mailbox. For Gmail, use an app password and enable IMAP.",
-      "imap_password_required": "Enter the mailbox password (or a Gmail app password)."
+      "imap_failed": "The mailbox rejected that login. On your own machine, use the local account password. For Gmail, use a 16-character app password, not the normal Gmail password.",
+      "imap_cannot_connect": "Could not reach the mailbox. On your own machine use its address and port 143. Gmail is imap.gmail.com port 993.",
+      "imap_disabled": "IMAP is turned off for this mailbox.",
+      "imap_password_required": "Enter the mailbox password."
     }
   },
   "entity": {

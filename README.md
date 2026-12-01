@@ -49,7 +49,7 @@ Create that mailbox yourself if you want a dedicated address. Enter the address,
 
 1. Use the same address on the Max page as the inbox Home Assistant can read, **or** forward Max mail to that inbox.
 2. Either:
-   - **Telia Play → Configure**: IMAP server (Gmail: `imap.gmail.com`), port `993`, mailbox email, and password. Gmail needs an [app password](https://support.google.com/accounts/answer/185833) and IMAP enabled.
+   - **Telia Play → Configure**: IMAP server, port, account, and password. A mailbox on your own machine uses that machine’s address, port `143`, and the local account. Gmail stays `imap.gmail.com`, port `993`, and a 16-character [app password](https://myaccount.google.com/apppasswords). The account name stays in Home Assistant only.
    - **or** add Home Assistant’s built-in **IMAP** integration on that same inbox. New `imap_content` events are picked up automatically.
 3. Enable Max (or press **Activate HBO/Max**). Telia’s SMS link is opened from the API; when Max mails the code, it is submitted on its own.
 

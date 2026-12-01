@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import imaplib
 import importlib.util
+import ssl
 import sys
 import unittest
 from email.mime.text import MIMEText
@@ -33,8 +34,12 @@ _load(f"{_PACKAGE}.const", "const.py")
 mail = _load(f"{_PACKAGE}.mail", "mail.py")
 
 MailError = mail.MailError
+KIND_AUTH = mail.KIND_AUTH
 fetch_recent_messages = mail.fetch_recent_messages
 probe_imap = mail.probe_imap
+is_local_mail_host = mail.is_local_mail_host
+normalize_imap_password = mail.normalize_imap_password
+wants_implicit_ssl = mail.wants_implicit_ssl
 
 
 def _raw_message(sender: str, subject: str, body: str) -> bytes:
@@ -117,6 +122,57 @@ class MailHelperTests(unittest.TestCase):
         self.assertIn("847291", messages[0].body)
         self.assertTrue(fake.logged_out)
         self.assertEqual(fake.selected, ("INBOX", True))
+
+    def test_local_port_143_skips_ssl(self) -> None:
+        ssl_calls: list[bool] = []
+
+        class _Plain(FakeIMAP):
+            error = imaplib.IMAP4.error
+
+            def __init__(self, *_args, **_kwargs) -> None:
+                super().__init__()
+                self.password = "secret"
+
+            def capability(self):
+                return "OK", [b"IMAP4rev1"]
+
+        def _ssl(*_args, **_kwargs):
+            ssl_calls.append(True)
+            raise AssertionError("port 143 must not use SSL")
+
+        with (
+            patch.object(mail.imaplib, "IMAP4_SSL", _ssl),
+            patch.object(mail.imaplib, "IMAP4", _Plain),
+        ):
+            probe_imap("127.0.0.1", 143, "mailbox", "secret")
+        self.assertEqual(ssl_calls, [])
+
+    def test_local_self_signed_is_retried(self) -> None:
+        fake = FakeIMAP()
+        fake.password = "secret"
+        calls = {"n": 0}
+
+        def _ssl(*_args, **_kwargs):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise ssl.SSLCertVerificationError("certificate verify failed")
+            return fake
+
+        with patch.object(mail.imaplib, "IMAP4_SSL", _ssl):
+            probe_imap("127.0.0.1", 993, "mailbox", "secret")
+        self.assertGreaterEqual(calls["n"], 2)
+        self.assertTrue(fake.logged_in)
+
+    def test_local_host_and_ports(self) -> None:
+        self.assertTrue(is_local_mail_host("127.0.0.1"))
+        self.assertTrue(is_local_mail_host("192.168.1.20"))
+        self.assertFalse(is_local_mail_host("imap.gmail.com"))
+        self.assertFalse(wants_implicit_ssl(143))
+        self.assertTrue(wants_implicit_ssl(993))
+        self.assertEqual(
+            normalize_imap_password("abcd efgh ijkl mnop", host="imap.gmail.com"),
+            "abcdefghijklmnop",
+        )
 
 
 if __name__ == "__main__":

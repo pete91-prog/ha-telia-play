@@ -41,13 +41,13 @@
     "step": {
       "init": {
         "title": "Telia Play-innstillinger",
-        "description": "Valgfri innboks: Home Assistant leser Max-engangkoder fra en e-postkonto du eier (ikke en delt innboks). Bruk samme adresse som du skriver på Max-siden, eller videresend Max-post dit. Gmail trenger app-passord. Home Assistant sin IMAP-integrasjon brukes også automatisk.",
+        "description": "Valgfri innboks du eier. Skriv den bare inn her i Home Assistant. Når HBO Max-koden kommer på e-post, legges den inn i aktiveringen automatisk. For en innboks på din egen maskin: IMAP-server er den maskinen, port 143, og brukernavn er den lokale kontoen. Gmail er imap.gmail.com port 993 med app-passord. Ikke legg innboksen i GitHub-repoet.",
         "data": {
           "include_channels": "Lag også brytere for kanalpakker",
           "imap_host": "IMAP-server for innboksen",
-          "imap_port": "IMAP-port",
-          "imap_username": "E-postadresse for innboksen",
-          "imap_password": "Passord (Gmail app-passord)"
+          "imap_port": "IMAP-port (143 på egen maskin, 993 for Gmail)",
+          "imap_username": "Konto på innboksen",
+          "imap_password": "Passord til innboksen"
         },
         "data_description": {
           "imap_username": "La stå tom for å slå av innbokssjekk. IMAP-hendelser i Home Assistant fungerer likevel.",
@@ -56,8 +56,10 @@
       }
     },
     "error": {
-      "imap_failed": "Fikk ikke logget inn på den innboksen. For Gmail: bruk app-passord og slå på IMAP.",
-      "imap_password_required": "Skriv inn passordet til innboksen (eller et Gmail app-passord)."
+      "imap_failed": "Innboksen avviste innloggingen. På egen maskin bruker du passordet til den lokale kontoen. For Gmail: 16-tegns app-passord, ikke det vanlige Gmail-passordet.",
+      "imap_cannot_connect": "Fikk ikke kontakt med innboksen. På egen maskin: maskinens adresse og port 143. Gmail er imap.gmail.com port 993.",
+      "imap_disabled": "IMAP er slått av for denne innboksen.",
+      "imap_password_required": "Skriv inn passordet til innboksen."
     }
   },
   "entity": {

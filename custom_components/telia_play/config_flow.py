@@ -33,7 +33,14 @@ from .const import (
     DEFAULT_IMAP_PORT,
     DOMAIN,
 )
-from .mail import MailError, probe_imap
+from .mail import (
+    KIND_CONNECT,
+    KIND_DISABLED,
+    KIND_TLS,
+    MailError,
+    normalize_imap_password,
+    probe_imap,
+)
 from .models import normalize_username
 
 COUNTRY_OPTIONS = [
@@ -359,11 +366,15 @@ class TeliaPlayOptionsFlow(OptionsFlow):
         options = self.config_entry.options
         if user_input is not None:
             username = str(user_input.get(CONF_IMAP_USERNAME) or "").strip()
-            password = str(user_input.get(CONF_IMAP_PASSWORD) or "").strip()
-            if not password:
-                password = str(options.get(CONF_IMAP_PASSWORD) or "")
             host = str(user_input.get(CONF_IMAP_HOST) or DEFAULT_IMAP_HOST).strip()
             port = int(user_input.get(CONF_IMAP_PORT) or DEFAULT_IMAP_PORT)
+            password = normalize_imap_password(
+                str(user_input.get(CONF_IMAP_PASSWORD) or ""), host=host
+            )
+            if not password:
+                password = normalize_imap_password(
+                    str(options.get(CONF_IMAP_PASSWORD) or ""), host=host
+                )
             include_channels = bool(user_input.get(CONF_INCLUDE_CHANNELS))
             if username and not password:
                 errors[CONF_IMAP_PASSWORD] = "imap_password_required"
@@ -377,8 +388,13 @@ class TeliaPlayOptionsFlow(OptionsFlow):
                         password,
                         DEFAULT_IMAP_FOLDER,
                     )
-                except MailError:
-                    errors["base"] = "imap_failed"
+                except MailError as err:
+                    if err.kind in {KIND_CONNECT, KIND_TLS}:
+                        errors["base"] = "imap_cannot_connect"
+                    elif err.kind == KIND_DISABLED:
+                        errors["base"] = "imap_disabled"
+                    else:
+                        errors["base"] = "imap_failed"
             if not errors:
                 if not username:
                     password = ""

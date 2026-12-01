@@ -8,13 +8,89 @@ from email import message_from_bytes
 from email.header import decode_header, make_header
 from email.message import Message
 import imaplib
+import ipaddress
 import ssl
 
 from .const import DEFAULT_IMAP_FOLDER
 
+KIND_AUTH = "auth"
+KIND_CONNECT = "connect"
+KIND_DISABLED = "disabled"
+KIND_TLS = "tls"
+
 
 class MailError(Exception):
     """Mailbox login or fetch failed."""
+
+    def __init__(self, message: str, *, kind: str = KIND_AUTH) -> None:
+        super().__init__(message)
+        self.kind = kind
+
+
+def is_gmail_host(host: str) -> bool:
+    value = (host or "").strip().lower()
+    return value == "imap.gmail.com" or value.endswith(".gmail.com")
+
+
+def is_local_mail_host(host: str) -> bool:
+    """A mailbox on the same machine or LAN, not a public provider."""
+    value = (host or "").strip().lower().rstrip(".")
+    if not value or value in {"localhost", "127.0.0.1", "::1"}:
+        return True
+    if "." not in value or value.endswith((".local", ".lan", ".home", ".internal")):
+        return True
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return bool(address.is_private or address.is_loopback or address.is_link_local)
+
+
+def normalize_imap_password(password: str, *, host: str = "") -> str:
+    """Drop spaces. Gmail app passwords are 16 characters, sometimes shown with hyphens."""
+    compact = "".join((password or "").split())
+    if is_gmail_host(host):
+        letters = compact.replace("-", "")
+        if len(letters) == 16 and letters.isalnum():
+            return letters
+    return compact
+
+
+def wants_implicit_ssl(port: int) -> bool:
+    """993 is IMAPS. 143 is plaintext, with STARTTLS when the server offers it."""
+    return int(port) != 143
+
+
+def classify_imap_error(err: BaseException) -> MailError:
+    blob = str(err).lower()
+    if isinstance(err, ssl.SSLError) or any(
+        hint in blob for hint in ("certificate", "ssl", "tls")
+    ):
+        return MailError("Mailbox TLS failed", kind=KIND_TLS)
+    if any(
+        hint in blob
+        for hint in (
+            "timed out",
+            "timeout",
+            "unreachable",
+            "name or service not known",
+            "nodename nor servname",
+            "connection refused",
+            "network is unreachable",
+            "temporary failure in name resolution",
+        )
+    ):
+        return MailError("Could not reach the mailbox server", kind=KIND_CONNECT)
+    if any(
+        hint in blob
+        for hint in (
+            "imap access is disabled",
+            "web login required",
+            "please log in via your web browser",
+        )
+    ):
+        return MailError("IMAP is disabled for this mailbox", kind=KIND_DISABLED)
+    return MailError("Mailbox login failed", kind=KIND_AUTH)
 
 
 @dataclass(slots=True)
@@ -82,18 +158,79 @@ def fetch_recent_messages(
         _logout(client)
 
 
-def _connect(host: str, port: int, username: str, password: str) -> imaplib.IMAP4_SSL:
+def _ssl_context(*, verify: bool) -> ssl.SSLContext:
+    context = ssl.create_default_context()
+    if not verify:
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    return context
+
+
+def _open_client(host: str, port: int, *, verify: bool) -> imaplib.IMAP4:
+    try:
+        if wants_implicit_ssl(port):
+            return imaplib.IMAP4_SSL(
+                host, int(port), timeout=30, ssl_context=_ssl_context(verify=verify)
+            )
+        client = imaplib.IMAP4(host, int(port), timeout=30)
+        _maybe_starttls(client, verify=verify)
+        return client
+    except MailError:
+        raise
+    except (OSError, imaplib.IMAP4.error) as err:
+        raise classify_imap_error(err) from err
+
+
+def _maybe_starttls(client: imaplib.IMAP4, *, verify: bool) -> None:
+    try:
+        typ, data = client.capability()
+    except (imaplib.IMAP4.error, AttributeError):
+        return
+    blob = b" ".join(part for part in data if isinstance(part, bytes))
+    if typ != "OK" or b"STARTTLS" not in blob.upper():
+        return
+    try:
+        client.starttls(ssl_context=_ssl_context(verify=verify))
+    except (imaplib.IMAP4.error, OSError, ssl.SSLError) as err:
+        raise classify_imap_error(err) from err
+
+
+def _connect(host: str, port: int, username: str, password: str) -> imaplib.IMAP4:
+    host = (host or "").strip()
+    username = (username or "").strip()
+    password = normalize_imap_password(password, host=host)
     if not host or not username or not password:
         raise MailError("Mailbox host, username, and password are required")
-    context = ssl.create_default_context()
+    if is_gmail_host(host) and "@" not in username:
+        raise MailError("Use the full mailbox email address", kind=KIND_AUTH)
+    local = is_local_mail_host(host)
     try:
-        client = imaplib.IMAP4_SSL(host, int(port), timeout=25, ssl_context=context)
+        client = _open_client(host, int(port), verify=True)
+    except MailError as err:
+        if err.kind != KIND_TLS or not local:
+            raise
+        client = _open_client(host, int(port), verify=False)
+    try:
+        _login(client, username, password)
+        return client
+    except MailError:
+        _logout(client)
+        raise
+
+
+def _login(client: imaplib.IMAP4, username: str, password: str) -> None:
+    try:
         client.login(username, password)
+        return
     except imaplib.IMAP4.error as err:
-        raise MailError("Mailbox login failed") from err
-    except OSError as err:
-        raise MailError("Could not reach the mailbox server") from err
-    return client
+        first = err
+    try:
+        client.authenticate(
+            "PLAIN",
+            lambda _challenge: f"\0{username}\0{password}".encode(),
+        )
+    except Exception as err:  # noqa: BLE001 - fall back must not crash the options form
+        raise classify_imap_error(first or err) from err
 
 
 def _logout(client: imaplib.IMAP4) -> None:

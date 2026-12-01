@@ -41,13 +41,13 @@
     "step": {
       "init": {
         "title": "Telia Play-inställningar",
-        "description": "Valfri brevlåda: Home Assistant läser Max engångskoder från en inkorg du äger (inte en delad brevlåda). Använd samma adress som du skriver på Max-sidan, eller vidarebefordra Max-post dit. Gmail behöver ett applösenord. Home Assistants IMAP-integration används också automatiskt.",
+        "description": "Valfri inkorg du äger. Ange den bara här i Home Assistant. När HBO Max-koden kommer med e-post skickas den in i aktiveringen automatiskt. För en inkorg på din egen dator: IMAP-servern är den datorn, port 143, och användarnamnet är det lokala kontot. Gmail är imap.gmail.com port 993 med applösenord. Lägg inte inkorgen i GitHub-repot.",
         "data": {
           "include_channels": "Skapa även switchar för kanalpaket",
           "imap_host": "IMAP-server för inkorgen",
-          "imap_port": "IMAP-port",
-          "imap_username": "E-postadress för inkorgen",
-          "imap_password": "Lösenord (Gmail-applösenord)"
+          "imap_port": "IMAP-port (143 på egen dator, 993 för Gmail)",
+          "imap_username": "Konto på inkorgen",
+          "imap_password": "Lösenord till inkorgen"
         },
         "data_description": {
           "imap_username": "Lämna tomt för att stänga av inkorgskoll. IMAP-händelser i Home Assistant fungerar ändå.",
@@ -56,8 +56,10 @@
       }
     },
     "error": {
-      "imap_failed": "Det gick inte att logga in på den inkorgen. För Gmail: använd applösenord och slå på IMAP.",
-      "imap_password_required": "Ange inkorgens lösenord (eller ett Gmail-applösenord)."
+      "imap_failed": "Inkorgen nekade inloggningen. På din egen dator använder du det lokala kontots lösenord. För Gmail: ett 16-teckens applösenord, inte det vanliga Gmail-lösenordet.",
+      "imap_cannot_connect": "Kunde inte nå inkorgen. På din egen dator: datorns adress och port 143. Gmail är imap.gmail.com port 993.",
+      "imap_disabled": "IMAP är avstängt för den här inkorgen.",
+      "imap_password_required": "Ange inkorgens lösenord."
     }
   },
   "entity": {
