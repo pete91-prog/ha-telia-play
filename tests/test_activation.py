@@ -66,6 +66,7 @@ is_max_email = activation.is_max_email
 strip_html = activation.strip_html
 event_mail_text = activation.event_mail_text
 KIND_MAX = activation.KIND_MAX
+should_start_activation = activation.should_start_activation
 KIND_PRIME = activation.KIND_PRIME
 STATUS_STARTED = activation.STATUS_STARTED
 STATUS_CODE_READY = activation.STATUS_CODE_READY
@@ -279,6 +280,17 @@ class ActivationHelperTests(unittest.TestCase):
                 http_status=200,
             ),
             STATUS_NEEDS_CODE,
+        )
+
+    def test_hbo_switch_starts_activation_without_a_link(self) -> None:
+        self.assertTrue(should_start_activation(name="HBO", selected=True))
+        self.assertTrue(should_start_activation(name="Max", selected=True, family_id="7"))
+        self.assertFalse(should_start_activation(name="HBO", selected=False))
+        self.assertFalse(should_start_activation(name="Netflix", selected=True))
+        self.assertTrue(
+            should_start_activation(
+                name="Netflix", selected=True, family_needs_activation=True
+            )
         )
 
     def test_prime_kind_not_max(self) -> None:

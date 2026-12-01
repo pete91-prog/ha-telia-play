@@ -36,6 +36,7 @@ from .activation import (
     partner_hint,
     partner_kind,
     remember_partner_url,
+    should_start_activation,
 )
 from .api import TeliaApiError, TeliaAuthError, TeliaPlayClient, TeliaPlayError
 from .const import (
@@ -125,6 +126,26 @@ class TeliaPlayCoordinator(DataUpdateCoordinator[SelectionMenu]):
             or self.entry.data.get(CONF_INCLUDE_CHANNELS)
         )
 
+    def _item_should_start(self, item: CatalogItem) -> bool:
+        return should_start_activation(
+            name=item.name,
+            selected=item.is_selected,
+            activation_url=item.activation_url,
+            family_name=item.family_name,
+            family_id=item.family_id,
+            family_needs_activation=item.family_needs_activation,
+        )
+
+    def _activation_email(self) -> str | None:
+        """Address Max should mail. The watched mailbox wins, then the Telia login."""
+        mailbox = str(self.entry.options.get(CONF_IMAP_USERNAME) or "").strip()
+        if "@" in mailbox:
+            return mailbox
+        username = self.client.username or ""
+        if "@" in username:
+            return username
+        return None
+
     @property
     def imap_configured(self) -> bool:
         options = self.entry.options
@@ -198,7 +219,7 @@ class TeliaPlayCoordinator(DataUpdateCoordinator[SelectionMenu]):
         await self._async_persist_tokens()
         if enabled:
             item = next((entry for entry in menu.selectables if entry.id == item_id), None)
-            if item and item.needs_activation:
+            if item and self._item_should_start(item):
                 await self.async_activate_item(item, notify=True)
         else:
             self.activations.pop(item_id, None)
@@ -234,7 +255,7 @@ class TeliaPlayCoordinator(DataUpdateCoordinator[SelectionMenu]):
         newly = [
             item
             for item in menu.streaming_services
-            if item.is_selected and item.id not in previous and item.needs_activation
+            if item.is_selected and item.id not in previous and self._item_should_start(item)
         ]
         for item in newly:
             await self.async_activate_item(item, notify=True)
@@ -318,7 +339,7 @@ class TeliaPlayCoordinator(DataUpdateCoordinator[SelectionMenu]):
 
     async def _async_activate_pending(self, menu: SelectionMenu, *, notify: bool) -> None:
         for item in menu.streaming_services:
-            if item.needs_activation:
+            if self._item_should_start(item):
                 try:
                     await self.async_activate_item(item, notify=notify)
                 except TeliaPlayError as err:
@@ -335,6 +356,20 @@ class TeliaPlayCoordinator(DataUpdateCoordinator[SelectionMenu]):
         refresh_spent: bool = False,
     ) -> ActivationResult:
         activation_url = url
+        if not activation_url and partner_kind(
+            name=item.name,
+            family_name=item.family_name,
+            family_id=item.family_id,
+            url=None,
+        ) == KIND_MAX:
+            await self._async_refresh_menu_quiet()
+            current = next(
+                (entry for entry in self.menu.streaming_services if entry.id == item.id),
+                None,
+            )
+            if current is not None and current.activation_url:
+                activation_url = current.activation_url
+                item.activation_url = current.activation_url
         if not activation_url:
             vas = await self.client.async_value_added_services()
             activation_url = vas_activation_url(vas, item)
@@ -355,9 +390,8 @@ class TeliaPlayCoordinator(DataUpdateCoordinator[SelectionMenu]):
             status = STATUS_NEEDS_CODE if code is None else STATUS_FAILED
             if kind == KIND_MAX:
                 message = (
-                    "HBO / Max is not finished yet. Paste the SMS link from "
-                    "activate.teliacompany.com, or press Activate to ask Telia for a new "
-                    "one if that link was already used."
+                    f"{item.name} is on. Home Assistant is finishing activation and will "
+                    "enter the email code when it arrives."
                 )
             elif kind == KIND_PRIME:
                 status = STATUS_COMPLETED
@@ -379,7 +413,7 @@ class TeliaPlayCoordinator(DataUpdateCoordinator[SelectionMenu]):
                 family_id=item.family_id,
             )
 
-        email = self.client.username if "@" in (self.client.username or "") else None
+        email = self._activation_email()
         previous = self.activations.get(item.id)
         try:
             opened = await self.client.async_open_activation_url(
@@ -449,22 +483,10 @@ class TeliaPlayCoordinator(DataUpdateCoordinator[SelectionMenu]):
                     "HBO/Max to ask Telia for a new link, or finish Max on that phone."
                 )
             elif kind == KIND_MAX:
-                if self.imap_configured:
-                    message = (
-                        "HBO / Max is waiting for the email one-time code. Home Assistant "
-                        "is watching your mailbox and will submit it automatically. Use "
-                        "the same address on the Max page as that inbox."
-                    )
-                else:
-                    message = (
-                        "HBO / Max is not finished yet. Home Assistant will submit the "
-                        "6-digit Max email code automatically if this inbox is connected "
-                        "(Telia Play options, or Home Assistant's IMAP integration). Use "
-                        "the same email on the Max page as that mailbox. You can still "
-                        "paste the SMS https link or the code. If the SMS link was already "
-                        "opened on the phone, finish it there or press Activate for a new "
-                        "Telia link."
-                    )
+                message = (
+                    f"{item.name} is on. Home Assistant opened Telia's link and will "
+                    "enter the email code when it arrives in the mailbox."
+                )
             else:
                 message = (
                     f"{item.name} still wants a partner code. Open the activation link "

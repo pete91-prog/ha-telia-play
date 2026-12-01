@@ -174,6 +174,31 @@ def partner_hint(url: str | None) -> str | None:
     return None
 
 
+def should_start_activation(
+    *,
+    name: str,
+    selected: bool,
+    activation_url: str | None = None,
+    family_name: str | None = None,
+    family_id: str | None = None,
+    family_needs_activation: bool = False,
+) -> bool:
+    """Turn-on of HBO/Max always continues into activation. Other services do when Telia says so."""
+    if not selected:
+        return False
+    if activation_url or family_needs_activation:
+        return True
+    return (
+        partner_kind(
+            name=name,
+            family_name=family_name,
+            family_id=family_id,
+            url=activation_url,
+        )
+        == KIND_MAX
+    )
+
+
 def partner_kind(
     *,
     name: str = "",
